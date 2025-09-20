@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ESP32 Energy Dashboard</title>
+    
+    <script src="https://cdn.jsdelivr.net/npm/apexcharts"></script>
+    
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;600;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/icon?family=Material+Icons" rel="stylesheet">
+
+    <style>
+        :root {
+            --bg-color: #f4f7fc;
+            --card-bg-color: #ffffff;
+            --text-color: #333;
+            --text-secondary-color: #777;
+            --accent-color: #007bff;
+            --shadow-color: rgba(0, 0, 0, 0.08);
+            --switch-bg: #ccc;
+            --switch-knob: #fff;
+            --status-connected-color: #28a745;
+            --status-disconnected-color: #dc3545;
+        }
+
+        html.dark-mode {
+            --bg-color: #121212;
+            --card-bg-color: #1e1e1e;
+            --text-color: #e0e0e0;
+            --text-secondary-color: #aaa;
+            --accent-color: #00aaff;
+            --shadow-color: rgba(0, 0, 0, 0.2);
+            --switch-bg: #555;
+            --switch-knob: #333;
+        }
+
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+
+        body {
+            font-family: 'Poppins', sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            transition: background-color 0.3s, color 0.3s;
+            padding: 1.5rem;
+        }
+
+        .container { max-width: 1200px; margin: 0 auto; }
+
+        header {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 2rem;
+            gap: 1rem;
+        }
+
+        header h1 { font-size: clamp(1.5rem, 4vw, 2rem); }
+        
+        .header-controls { display: flex; align-items: center; gap: 1.5rem; }
+        
+        .connection-status { display: flex; align-items: center; gap: 0.5rem; font-weight: 600; }
+        
+        .status-dot {
+            width: 12px; height: 12px;
+            border-radius: 50%;
+            background-color: var(--status-disconnected-color);
+            transition: background-color 0.5s;
+        }
+
+        .status-dot.connected {
+            background-color: var(--status-connected-color);
+            animation: pulse 2s infinite;
+        }
+
+        @keyframes pulse {
+            0% { box-shadow: 0 0 0 0 rgba(40, 167, 69, 0.7); }
+            70% { box-shadow: 0 0 0 10px rgba(40, 167, 69, 0); }
+            100% { box-shadow: 0 0 0 0 rgba(40, 167, 69, 0); }
+        }
+
+        .theme-switch-wrapper { display: flex; align-items: center; }
+        .theme-switch { display: inline-block; height: 26px; position: relative; width: 50px; }
+        .theme-switch input { display: none; }
+        .slider { background-color: var(--switch-bg); position: absolute; cursor: pointer; top: 0; left: 0; right: 0; bottom: 0; transition: .4s; border-radius: 26px; }
+        .slider:before { background-color: var(--switch-knob); position: absolute; content: ""; height: 20px; width: 20px; left: 3px; bottom: 3px; transition: .4s; border-radius: 50%; }
+        input:checked + .slider { background-color: var(--accent-color); }
+        input:checked + .slider:before { transform: translateX(24px); }
+        
+        .material-icons { margin: 0 8px; color: var(--text-secondary-color); }
+
+        .dashboard-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+            gap: 1.5rem;
+        }
+
+        .card {
+            background-color: var(--card-bg-color);
+            border-radius: 16px;
+            padding: 1.5rem;
+            box-shadow: 0 4px 15px var(--shadow-color);
+            transition: all 0.3s ease;
+            display: flex;
+            flex-direction: column;
+        }
+        
+        .card:hover { transform: translateY(-5px); box-shadow: 0 8px 25px var(--shadow-color); }
+        .card-header { display: flex; align-items: center; justify-content: space-between; }
+        .card-header h3 { font-weight: 600; color: var(--text-secondary-color); }
+        .card-header .icon { font-size: 2rem; color: var(--accent-color); opacity: 0.8; }
+        .card-body { flex-grow: 1; display: flex; flex-direction: column; justify-content: center; align-items: center; margin: 1rem 0; }
+        .card-value { font-size: 2.5rem; font-weight: 700; line-height: 1.2; }
+        .card-unit { font-size: 1.2rem; font-weight: 400; color: var(--text-secondary-color); margin-left: 0.5rem; }
+        .gauge-chart { min-height: 180px; width: 100%; }
+    </style>
+</head>
+<body>
+
+    <div class="container">
+        <header>
+            <h1>Energy Dashboard</h1>
+            <div class="header-controls">
+                <div class="connection-status">
+                    <div id="status-dot" class="status-dot"></div>
+                    <span id="status-text">Connecting...</span>
+                </div>
+                <div class="theme-switch-wrapper">
+                    <span class="material-icons">light_mode</span>
+                    <label class="theme-switch">
+                        <input type="checkbox" id="theme-slider">
+                        <span class="slider"></span>
+                    </label>
+                    <span class="material-icons">dark_mode</span>
+                </div>
+            </div>
+        </header>
+
+        <main class="dashboard-grid">
+            <div class="card">
+                <div class="card-header"><h3>Voltage</h3><span class="material-icons icon">bolt</span></div>
+                <div class="card-body"><div id="voltage-chart" class="gauge-chart"></div></div>
+                <div class="card-footer"><span id="voltage-value" class="card-value">0.0</span><span class="card-unit">V</span></div>
+            </div>
+
+            <div class="card">
+                <div class="card-header"><h3>Current</h3><span class="material-icons icon">waves</span></div>
+                <div class="card-body"><div id="current-chart" class="gauge-chart"></div></div>
+                <div class="card-footer"><span id="current-value" class="card-value">0.00</span><span class="card-unit">A</span></div>
+            </div>
+            
+            <div class="card">
+                <div class="card-header"><h3>Active Power</h3><span class="material-icons icon">power</span></div>
+                <div class="card-body"><div id="power-chart" class="gauge-chart"></div></div>
+                <div class="card-footer"><span id="power-value" class="card-value">0.0</span><span class="card-unit">W</span></div>
+            </div>
+            
+            <div class="card">
+                <div class="card-header"><h3>Total Energy</h3><span class="material-icons icon">battery_charging_full</span></div>
+                <div class="card-body"><span id="energy-value" class="card-value">0.000</span><span class="card-unit">kWh</span></div>
+            </div>
+
+            <div class="card">
+                <div class="card-header"><h3>Frequency</h3><span class="material-icons icon">speed</span></div>
+                <div class="card-body"><span id="frequency-value" class="card-value">0.0</span><span class="card-unit">Hz</span></div>
+            </div>
+
+            <div class="card">
+                <div class="card-header"><h3>Power Factor</h3><span class="material-icons icon">leaderboard</span></div>
+                <div class="card-body"><span id="pf-value" class="card-value">0.00</span></div>
+            </div>
+        </main>
+    </div>
+
+    <script>
+        // ⚠️ GANTI DENGAN ALAMAT IP ESP32 ANDA DARI SERIAL MONITOR ⚠️
+        const esp32_ip = "192.168.1.28";
+        // -----------------------------------------------------------
+
+        document.addEventListener('DOMContentLoaded', function () {
+            const FETCH_INTERVAL = 2000;
+            const htmlElement = document.documentElement;
+
+            // --- Pengaturan Elemen UI ---
+            const ui = {
+                statusDot: document.getElementById('status-dot'),
+                statusText: document.getElementById('status-text'),
+                voltage: document.getElementById('voltage-value'),
+                current: document.getElementById('current-value'),
+                power: document.getElementById('power-value'),
+                energy: document.getElementById('energy-value'),
+                frequency: document.getElementById('frequency-value'),
+                pf: document.getElementById('pf-value'),
+                themeSlider: document.getElementById('theme-slider')
+            };
+
+            // --- Pengaturan Tema (Gelap/Terang) ---
+            function applyTheme(theme) {
+                if (theme === 'dark-mode') {
+                    htmlElement.classList.add('dark-mode');
+                    ui.themeSlider.checked = true;
+                } else {
+                    htmlElement.classList.remove('dark-mode');
+                    ui.themeSlider.checked = false;
+                }
+                if (typeof updateChartThemes === 'function') updateChartThemes();
+            }
+            const savedTheme = localStorage.getItem('theme') || 'light-mode';
+            applyTheme(savedTheme);
+            ui.themeSlider.addEventListener('change', function () {
+                const newTheme = this.checked ? 'dark-mode' : 'light-mode';
+                localStorage.setItem('theme', newTheme);
+                applyTheme(newTheme);
+            });
+            
+            // --- Pengaturan Gauge Charts ---
+            const MAX_VOLTAGE = 260, MAX_CURRENT = 10, MAX_POWER = 2200;
+
+            const getChartOptions = () => ({
+                chart: { type: 'radialBar', height: 200, sparkline: { enabled: true }},
+                series: [0],
+                plotOptions: {
+                    radialBar: {
+                        startAngle: -90, endAngle: 90,
+                        hollow: { margin: 15, size: '65%' },
+                        track: { background: '#e0e0e0', strokeWidth: '100%' },
+                        dataLabels: { 
+                            name: { show: false }, 
+                            value: { 
+                                offsetY: -2, 
+                                fontSize: '22px',
+                                // === PERUBAHAN DI SINI ===
+                                // Menambahkan formatter untuk menampilkan 1 angka di belakang koma
+                                formatter: function (val) {
+                                    return val.toFixed(1) + "%";
+                                }
+                            }
+                        }
+                    }
+                },
+                fill: { type: 'gradient', gradient: { shade: 'light', type: 'horizontal', shadeIntensity: 0.5, inverseColors: true, opacityFrom: 1, opacityTo: 1, stops: [0, 100] }},
+                stroke: { lineCap: 'round' }
+            });
+
+            const voltageChart = new ApexCharts(document.querySelector("#voltage-chart"), getChartOptions());
+            const currentChart = new ApexCharts(document.querySelector("#current-chart"), getChartOptions());
+            const powerChart = new ApexCharts(document.querySelector("#power-chart"), getChartOptions());
+            voltageChart.render(); currentChart.render(); powerChart.render();
+
+            window.updateChartThemes = function() {
+                const isDarkMode = htmlElement.classList.contains('dark-mode');
+                const commonOptions = {
+                    plotOptions: { radialBar: { track: { background: isDarkMode ? '#333' : '#e0e0e0' }, dataLabels: { value: { color: isDarkMode ? '#e0e0e0' : '#333' } } } },
+                    fill: { gradient: { shade: isDarkMode ? 'dark' : 'light' } }
+                };
+                voltageChart.updateOptions(commonOptions);
+                currentChart.updateOptions(commonOptions);
+                powerChart.updateOptions(commonOptions);
+            }
+
+            // --- Fungsi Pengambilan Data dari ESP32 ---
+            async function fetchData() {
+                try {
+                    const response = await fetch(`http://${esp32_ip}/data`);
+                    if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
+                    const data = await response.json();
+                    
+                    if (!ui.statusDot.classList.contains('connected')) {
+                        ui.statusDot.classList.add('connected');
+                        ui.statusText.textContent = 'Connected';
+                    }
+
+                    ui.voltage.textContent = data.voltage.toFixed(1);
+                    ui.current.textContent = data.current.toFixed(2);
+                    ui.power.textContent = data.power.toFixed(1);
+                    ui.energy.textContent = data.energy.toFixed(3);
+                    ui.frequency.textContent = data.frequency.toFixed(1);
+                    ui.pf.textContent = data.pf.toFixed(2);
+                    
+                    voltageChart.updateSeries([(data.voltage / MAX_VOLTAGE) * 100]);
+                    currentChart.updateSeries([(data.current / MAX_CURRENT) * 100]);
+                    powerChart.updateSeries([(data.power / MAX_POWER) * 100]);
+                } catch (error) {
+                    console.error("Failed to fetch data:", error);
+                    ui.statusDot.classList.remove('connected');
+                    ui.statusText.textContent = 'Disconnected';
+                }
+            }
+
+            setInterval(fetchData, FETCH_INTERVAL);
+            fetchData();
+            updateChartThemes();
+        });
+    </script>
+</body>
+</html>
